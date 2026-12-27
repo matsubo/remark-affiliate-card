@@ -68,8 +68,9 @@
 
   flex: 0 0 var(--aff-media-size);
   min-height: var(--aff-media-size);
+  /* No column width: a picture for which a site allows more than 100% then
+     widens the box, as up to 1.2, instead of lying over the text. */
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: 0.875rem;
   background: var(--aff-media-bg);
