@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { extractAsinsFromContent, extractAsinsFromPosts } from './asins.js'
+import { extractAsinsFromContent, extractAsinsFromPosts, parseAsinList } from './asins.js'
 
 describe('extractAsinsFromContent', () => {
   test('finds a bare directive', () => {
@@ -44,6 +44,20 @@ describe('extractAsinsFromContent', () => {
 
   test('finds nothing in a post with no products', () => {
     expect(extractAsinsFromContent('# 見出し\n\n本文だけの記事。\n')).toEqual([])
+  })
+})
+
+describe('parseAsinList', () => {
+  test('reads one ASIN or several, with or without spaces', () => {
+    expect(parseAsinList('B00TQMO5E0')).toEqual(['B00TQMO5E0'])
+    expect(parseAsinList('B00TQMO5E0, B016RJPL4W,')).toEqual(['B00TQMO5E0', 'B016RJPL4W'])
+  })
+
+  // A mistyped ASIN would otherwise be written to the product file as a stub.
+  test('names what is not an ASIN', () => {
+    expect(() => parseAsinList('B00TQMO5E0,b016rjpl4w')).toThrow('b016rjpl4w')
+    expect(() => parseAsinList('')).toThrow('nothing')
+    expect(() => parseAsinList(undefined)).toThrow('nothing')
   })
 })
 

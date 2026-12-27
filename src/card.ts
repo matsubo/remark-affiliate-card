@@ -14,6 +14,9 @@ export interface AmazonCardData {
   asin?: string | null
   title?: string
   image?: string
+  /** Size of the picture itself, when known; the card scales it into its own box. */
+  imageWidth?: number
+  imageHeight?: number
   price?: string
   listPrice?: string
   description?: string
@@ -80,12 +83,52 @@ function escapeHtml(text: string): string {
     .replaceAll("'", '&#39;')
 }
 
-/** Amazon smile mark, used when a product has no image. */
-const AMAZON_MARK_SVG = `<svg class="amazon-card__mark" width="64" height="38" viewBox="0 0 100 60" fill="currentColor" aria-hidden="true"><path d="M63.3 49.9c-8.5 6.3-20.8 9.6-31.5 9.6-14.9 0-28.3-5.5-38.5-14.7-.8-.7-.1-1.7.9-1.1 10.8 6.3 24.1 10.1 37.9 10.1 9.3 0 19.5-1.9 28.9-5.9 1.4-.6 2.6.9 1.2 1.9l1.1.1z"/><path d="M66.5 46.2c-1.1-1.4-7.2-.7-10-.3-.8.1-1-.6-.2-1.1 4.9-3.4 12.9-2.4 13.8-1.3.9 1.2-.2 9.2-4.8 13-.7.6-1.4.3-1.1-.5 1-2.6 3.3-8.4 2.3-9.8z"/></svg>`
+/** Amazon smile mark, shown when a product has no image or the image does not load. */
+const amazonMark = (className: string) =>
+  `<svg class="${className}" width="64" height="38" viewBox="0 0 100 60" fill="currentColor" aria-hidden="true"><path d="M63.3 49.9c-8.5 6.3-20.8 9.6-31.5 9.6-14.9 0-28.3-5.5-38.5-14.7-.8-.7-.1-1.7.9-1.1 10.8 6.3 24.1 10.1 37.9 10.1 9.3 0 19.5-1.9 28.9-5.9 1.4-.6 2.6.9 1.2 1.9l1.1.1z"/><path d="M66.5 46.2c-1.1-1.4-7.2-.7-10-.3-.8.1-1-.6-.2-1.1 4.9-3.4 12.9-2.4 13.8-1.3.9 1.2-.2 9.2-4.8 13-.7.6-1.4.3-1.1-.5 1-2.6 3.3-8.4 2.3-9.8z"/></svg>`
+
+/**
+ * The address the sync used to guess from the ASIN for a product the API did
+ * not know. It answers with a 1x1 GIF for nearly all of them, which loads
+ * without an error and shows nothing. Product files still hold it.
+ */
+const LEGACY_IMAGE = /^https?:\/\/images-na\.ssl-images-amazon\.com\/images\/P\//
+
+/**
+ * The narrowest picture that still covers the mark behind it, as the shorter
+ * side over the longer. Must agree with the size of `.amazon-card__mark--behind`
+ * and of the picture's box in card.css.
+ */
+const MIN_COVERING_RATIO = 0.3
 
 const ARROW_SVG = `<svg class="amazon-card__arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M12 5l7 7-7 7"/></svg>`
 
 const OUTBOUND_REL = 'rel="nofollow noopener noreferrer sponsored"'
+
+/**
+ * The picture, with the mark behind it.
+ *
+ * Without scripts nothing can react to a picture that fails to load, so the
+ * mark is always there: the picture covers it, and card.css hides what a
+ * browser draws in place of a missing one. A picture known to be too thin to
+ * cover the mark goes without.
+ *
+ * `decoding="sync"` because WebKit does not reliably repaint for a lazily
+ * loaded picture it decoded on its own schedule: it stays blank although it is
+ * loaded. These are small, and decode in the frame that first shows them.
+ */
+function renderMedia(data: AmazonCardData, safeTitle: string): string {
+  const { image, imageWidth: width = 0, imageHeight: height = 0 } = data
+  if (!image || LEGACY_IMAGE.test(image)) {
+    return `<span class="amazon-card__media amazon-card__media--empty">${amazonMark('amazon-card__mark')}</span>`
+  }
+
+  const sized = width > 0 && height > 0
+  const covers = !sized || Math.min(width / height, height / width) >= MIN_COVERING_RATIO
+  const mark = covers ? amazonMark('amazon-card__mark amazon-card__mark--behind') : ''
+  const size = sized ? ` width="${width}" height="${height}"` : ''
+  return `<span class="amazon-card__media">${mark}<img src="${escapeHtml(image)}" alt="${safeTitle}"${size} loading="lazy" decoding="sync" /></span>`
+}
 
 function renderRating(rating: number, reviewCount: number): string {
   if (rating <= 0) return ''
@@ -147,10 +190,6 @@ export function renderAmazonCard(
   const safeTitle = escapeHtml(data.title || 'Amazon商品リンク')
   const asin = data.asin ?? extractAsin(data.url)
 
-  const media = data.image
-    ? `<span class="amazon-card__media"><img src="${escapeHtml(data.image)}" alt="${safeTitle}" loading="lazy" /></span>`
-    : `<span class="amazon-card__media amazon-card__media--empty">${AMAZON_MARK_SVG}</span>`
-
   const description =
     showDescription && data.description
       ? `<span class="amazon-card__description">${escapeHtml(data.description)}</span>`
@@ -173,7 +212,7 @@ export function renderAmazonCard(
 
   return `<div class="${rootClass}">
   <a class="${['amazon-card__link', linkClass].filter(Boolean).join(' ')}" href="${escapeHtml(data.url)}" target="_blank" ${OUTBOUND_REL}>
-    ${media}
+    ${renderMedia(data, safeTitle)}
     <span class="amazon-card__body">
       ${kickerRow}
       <span class="amazon-card__title">${safeTitle}</span>

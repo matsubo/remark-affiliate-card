@@ -123,10 +123,23 @@ file: it is both the build's data source and its own cache.
 
 ```
 --posts <dir>     posts to scan  (default src/content/posts)
+--asin <A,B>      products to fetch without a post
 --out <file>      product file   (default src/data/amazon-products.json)
 --max-age <days>  refetch entries older than this (default 14)
 --force           refetch everything, ignoring cache freshness
+--no-prices       leave price, list price, rating and review count out
 ```
+
+A site without Markdown names its products itself; the posts are then scanned
+only if `--posts` is given too:
+
+```sh
+bunx affiliate-card fetch --asin B003F5VYKW,B00TQMO5E0
+```
+
+`--no-prices` keeps those four fields out of every entry of the file, also of
+the ones already in it. Use it when the site never shows them: Amazon allows
+them only while they are fresh.
 
 Amazon's policy caps cached product content at 24 hours. A site that wants to
 stay inside that runs the command at least daily with `--max-age 1` and
@@ -169,10 +182,24 @@ Deliberately absent by default:
 The ASIN, the description and the title length are available through `labels`
 for a site that wants them.
 
+### The picture
+
+- It is loaded lazily and decoded with the page (`decoding="sync"`). Left to
+  its own schedule, WebKit was seen to load such a picture and never paint it.
+- Nothing moves when it arrives: its box has a fixed size. `fetch` also stores
+  the size of the picture, and the card then carries `width` and `height`.
+- If it does not load, the Amazon mark shows in its place, without a script and
+  without the browser's own sign for a missing picture.
+- A product that the API does not know has none. Product files from before 1.3.0
+  hold a guessed address on `images-na.ssl-images-amazon.com` for it; the card
+  ignores that, as it answers with an empty pixel.
+
+A site with a Content-Security-Policy needs `img-src https://m.media-amazon.com`.
+
 ## Prices
 
-Off by default. `fetch` still stores `price` and `listPrice`, but the card
-renders them only with `showPrices: true`.
+Off by default. `fetch` still stores `price` and `listPrice` unless it runs with
+`--no-prices`, but the card renders them only with `showPrices: true`.
 
 Amazon's [Associates Program Policies](https://affiliate.amazon.co.jp/help/operating/policies)
 allow a price only when it came from the API, and non-image product content
@@ -206,6 +233,25 @@ markup:
 .amazon-card {
   --aff-accent: #d2691e;
   --aff-radius: 0;
+}
+```
+
+| Property | Default | What it sets |
+| --- | --- | --- |
+| `--aff-bg`, `--aff-fg`, `--aff-muted`, `--aff-border` | light card | colours of the card |
+| `--aff-accent` | `#0969da` | the button |
+| `--aff-focus` | `--aff-accent` | the frame around a link that has the keyboard focus |
+| `--aff-star`, `--aff-price` | | rating and price |
+| `--aff-media-bg` | `#fff` | behind the picture |
+| `--aff-media-size` | `11.5rem` | side of the picture's box |
+| `--aff-kicker-size` | `max(0.8125rem, 12px)` | the line above the title |
+| `--aff-radius`, `--aff-gap`, `--aff-font`, `--aff-max-width` | | shape and type |
+
+The kicker is shown as it is written. For capitals, as before 1.3.0:
+
+```css
+.amazon-card__kicker-tag {
+  text-transform: uppercase;
 }
 ```
 

@@ -1,4 +1,5 @@
-// ASIN discovery: the posts are the source of truth for which products to fetch.
+// ASIN discovery: the posts are the source of truth for which products to fetch,
+// unless a site has none and names them on the command line.
 //
 // The scan recurses so one implementation serves both post layouts in use:
 // flat `posts/slug.md` and bundled `posts/slug/index.md`.
@@ -13,6 +14,18 @@ const JSX_PATTERN = /<Amazon\s+asin="([A-Z0-9]{10})"/g
 export function extractAsinsFromContent(content: string): string[] {
   const matches = [...content.matchAll(DIRECTIVE_PATTERN), ...content.matchAll(JSX_PATTERN)]
   return [...new Set(matches.map((match) => match[1]!))]
+}
+
+/** Reads the value of `--asin`: one ASIN, or several separated by commas. */
+export function parseAsinList(value: string | undefined): string[] {
+  const asins = (value ?? '')
+    .split(',')
+    .map((asin) => asin.trim())
+    .filter(Boolean)
+  if (asins.length === 0) throw new Error('--asin needs an ASIN, got nothing')
+  const wrong = asins.filter((asin) => !/^[A-Z0-9]{10}$/.test(asin))
+  if (wrong.length > 0) throw new Error(`--asin got what is not an ASIN: ${wrong.join(', ')}`)
+  return asins
 }
 
 /** Lists every post file under `dir`, recursively, in a stable order. */

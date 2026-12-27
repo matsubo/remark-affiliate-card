@@ -60,6 +60,13 @@ describe('remarkAmazon', () => {
     expect(html).toContain('￥3,500')
   })
 
+  test('passes the size of the picture on to the card', () => {
+    const sized = { B00TQMO5E0: { ...products.B00TQMO5E0, imageWidth: 454, imageHeight: 500 } }
+    expect(render('::amazon{asin="B00TQMO5E0"}', { products: sized })).toContain(
+      'width="454" height="500"',
+    )
+  })
+
   // The directive must not survive into the output as literal text, which is
   // what happens when an unhandled directive gets flattened.
   test('leaves no directive syntax behind', () => {

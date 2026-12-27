@@ -10,7 +10,11 @@ const DESCRIPTION_MAX_LENGTH = 100
 /** A product as persisted in amazon-products.json. */
 export interface CreatorsProduct {
   title: string
+  /** Empty when there is no picture. */
   imageUrl: string
+  /** Only when the API tells both. */
+  imageWidth?: number
+  imageHeight?: number
   price: string
   listPrice: string
   description: string
@@ -62,6 +66,21 @@ function extractDescription(item: unknown): string {
   return typeof first === 'string' ? first.substring(0, DESCRIPTION_MAX_LENGTH) : ''
 }
 
+/** The large picture, or the medium one when there is no large one. */
+function extractImage(
+  item: unknown,
+): Pick<CreatorsProduct, 'imageUrl' | 'imageWidth' | 'imageHeight'> {
+  for (const size of ['large', 'medium']) {
+    const image = dig(item, 'images', 'primary', size)
+    const imageUrl = asString(get(image, 'url'))
+    if (!imageUrl) continue
+    const imageWidth = Number(get(image, 'width')) || 0
+    const imageHeight = Number(get(image, 'height')) || 0
+    return imageWidth && imageHeight ? { imageUrl, imageWidth, imageHeight } : { imageUrl }
+  }
+  return { imageUrl: '' }
+}
+
 function toProduct(item: unknown): CreatorsProduct | null {
   const title = asString(dig(item, 'itemInfo', 'title', 'displayValue'))
   const detailPageUrl = asString(dig(item, 'detailPageUrl'))
@@ -74,9 +93,7 @@ function toProduct(item: unknown): CreatorsProduct | null {
 
   return {
     title,
-    imageUrl:
-      asString(dig(item, 'images', 'primary', 'large', 'url')) ||
-      asString(dig(item, 'images', 'primary', 'medium', 'url')),
+    ...extractImage(item),
     price,
     listPrice,
     description: extractDescription(item),
@@ -137,13 +154,14 @@ export function resolveMissing(
 /**
  * The record used when the API can tell us nothing about an ASIN.
  *
- * The affiliate link and the legacy image endpoint still work, so the card
- * degrades to "no title, no price" rather than disappearing.
+ * The affiliate link still works, so the card degrades to "no title, no
+ * picture" rather than disappearing. No picture address can be guessed from an
+ * ASIN any more: the legacy endpoint answers with a 1x1 GIF.
  */
 export function fallbackProduct(asin: string, partnerTag: string): CreatorsProduct {
   return {
     title: '',
-    imageUrl: `https://images-na.ssl-images-amazon.com/images/P/${asin}.09.MZZZZZZZ.jpg`,
+    imageUrl: '',
     price: '',
     listPrice: '',
     description: '',
@@ -154,4 +172,17 @@ export function fallbackProduct(asin: string, partnerTag: string): CreatorsProdu
     model: '',
     partNumber: '',
   }
+}
+
+/**
+ * A product without its price, list price, rating and review count.
+ *
+ * Amazon allows these only while they are fresh. A site that never shows them
+ * need not keep them in its repository either.
+ */
+export function withoutPricesAndRatings(
+  product: CreatorsProduct,
+): Omit<CreatorsProduct, 'price' | 'listPrice' | 'rating' | 'reviewCount'> {
+  const { price, listPrice, rating, reviewCount, ...rest } = product
+  return rest
 }
