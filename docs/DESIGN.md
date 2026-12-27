@@ -81,7 +81,9 @@ The sync CLI **must preserve existing entries**. `triathlon` has ten ASINs
 that the Creators API no longer returns (`B003ER7K0E` among them, used on a
 live card) which render only from previously cached data. Dropping unresolved
 ASINs would silently blank those cards, so a failed lookup keeps the old entry
-and, for a genuinely new ASIN, falls back to a plain affiliate link.
+and, for a genuinely new ASIN, falls back to a plain affiliate link without a
+picture. Until 1.3.0 the fallback guessed a picture address from the ASIN; of
+the 16 such entries in zc33s and triathlon, 15 answered with a 1x1 GIF.
 
 ## Theming
 
@@ -106,6 +108,13 @@ keyword-stuffed copy as the title.
 
 The card renders no star rating: probing the API showed `customerReviews`
 comes back null, so the rating inherited from impreza-gdb could never appear.
+
+No script runs for the card, so what shows when a picture fails has to be in
+the markup from the start: the mark lies behind the picture, which covers it.
+`card.css` tells a missing picture from a loaded one by its size and clips it
+away, because WebKit draws a frame and a sign for it that no other property
+hides. That is why the picture must keep its own size (`width: auto`) and its
+box, not the picture, is what has a fixed size.
 
 The stylesheet drives colours, fonts, radii and spacing from custom
 properties, so a site re-skins the card by overriding variables rather than

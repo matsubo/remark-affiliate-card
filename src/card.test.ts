@@ -146,6 +146,51 @@ describe('renderAmazonCard — shop buttons', () => {
   })
 })
 
+describe('renderAmazonCard — picture', () => {
+  const img = (html: string) => html.match(/<img[^>]*>/)?.[0] ?? ''
+
+  // WebKit loads a lazily loaded picture that it decodes on its own schedule
+  // and then may never paint it.
+  test('is decoded together with the page and still loads lazily', () => {
+    expect(img(renderAmazonCard(product, {}))).toContain('decoding="sync"')
+    expect(img(renderAmazonCard(product, {}))).toContain('loading="lazy"')
+  })
+
+  test('carries its size when both dimensions are known, and neither otherwise', () => {
+    const sized = img(renderAmazonCard({ ...product, imageWidth: 454, imageHeight: 500 }, {}))
+    expect(sized).toContain('width="454" height="500"')
+    for (const partial of [{}, { imageWidth: 454 }, { imageWidth: 0, imageHeight: 500 }]) {
+      expect(img(renderAmazonCard({ ...product, ...partial }, {}))).not.toMatch(/width|height/)
+    }
+  })
+
+  // No script runs on the page, so what shows when the picture fails has to be
+  // there from the start, behind it.
+  test('has the mark behind it for when it does not load', () => {
+    const html = renderAmazonCard(product, {})
+    expect(html).toMatch(/amazon-card__mark--behind.*<img/)
+    expect(html).not.toContain('amazon-card__media--empty')
+  })
+
+  test('has no mark behind it when it is too thin to cover one', () => {
+    const behind = (imageWidth: number, imageHeight: number) =>
+      renderAmazonCard({ ...product, imageWidth, imageHeight }, {}).includes('mark--behind')
+    expect(behind(500, 500)).toBe(true)
+    expect(behind(200, 500)).toBe(true)
+    expect(behind(67, 500)).toBe(false)
+    expect(behind(500, 68)).toBe(false)
+  })
+
+  // That address answers with a 1x1 GIF for almost every product, which loads
+  // fine and shows nothing. Product files written before 1.3.0 still hold it.
+  test('is none when all there is is the legacy address guessed from the ASIN', () => {
+    const image = 'https://images-na.ssl-images-amazon.com/images/P/B003ER7K0E.09.MZZZZZZZ.jpg'
+    const html = renderAmazonCard({ ...product, image }, {})
+    expect(html).toContain('amazon-card__media--empty')
+    expect(html).not.toContain('<img')
+  })
+})
+
 describe('renderAmazonCard — missing product data', () => {
   // An ASIN the API cannot resolve still has to produce a working link.
   test('degrades to a titled link when only the URL is known', () => {

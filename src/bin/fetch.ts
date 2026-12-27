@@ -1,31 +1,37 @@
 #!/usr/bin/env node
 // affiliate-card fetch — refreshes a site's amazon-products.json.
 //
-// Scans the posts for ASINs, asks the Creators API about the ones that are new
-// or stale, and writes the result back. Entries it cannot refresh are kept as
-// they were: a delisted product should keep rendering the name captured when it
-// still existed.
+// Scans the posts for ASINs, or takes them from --asin, asks the Creators API
+// about the ones that are new or stale, and writes the result back. Entries it
+// cannot refresh are kept as they were: a delisted product should keep
+// rendering the name captured when it still existed.
 
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { extractAsinsFromPosts } from '../creators/asins.js'
+import { extractAsinsFromPosts, parseAsinList } from '../creators/asins.js'
 import { createClient } from '../creators/client.js'
 import { loadConfig } from '../creators/config.js'
-import type { CreatorsProduct } from '../creators/parse.js'
+import { type CreatorsProduct, withoutPricesAndRatings } from '../creators/parse.js'
 import { DEFAULT_MAX_AGE_DAYS, syncProducts } from '../creators/sync.js'
 import { createTokenManager } from '../creators/token.js'
 
 interface Options {
-  postsDir: string
+  /** Null when only the ASINs named with --asin are wanted. */
+  postsDir: string | null
+  asins: string[]
   outFile: string
+  prices: boolean
   force: boolean
   maxAgeDays: number
 }
 
 function parseArgs(argv: readonly string[]): Options {
+  let postsDir: string | undefined
   const options: Options = {
-    postsDir: 'src/content/posts',
+    postsDir: null,
+    asins: [],
     outFile: 'src/data/amazon-products.json',
+    prices: true,
     force: false,
     maxAgeDays: DEFAULT_MAX_AGE_DAYS,
   }
@@ -33,7 +39,9 @@ function parseArgs(argv: readonly string[]): Options {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]
     if (arg === '--force') options.force = true
-    else if (arg === '--posts') options.postsDir = argv[++i] ?? options.postsDir
+    else if (arg === '--no-prices') options.prices = false
+    else if (arg === '--posts') postsDir = argv[++i] ?? postsDir
+    else if (arg === '--asin') options.asins.push(...parseAsinList(argv[++i]))
     else if (arg === '--out') options.outFile = argv[++i] ?? options.outFile
     else if (arg === '--max-age') {
       const value = argv[++i]
@@ -51,9 +59,12 @@ function parseArgs(argv: readonly string[]): Options {
           'Usage: affiliate-card fetch [options]',
           '',
           '  --posts <dir>     posts to scan   (default src/content/posts)',
+          '  --asin <A,B>      products to fetch without a post; the posts are then',
+          '                    scanned only if --posts is given too',
           '  --out <file>      product file    (default src/data/amazon-products.json)',
           `  --max-age <days>  refetch entries older than this (default ${DEFAULT_MAX_AGE_DAYS})`,
           '  --force           refetch everything, ignoring cache freshness',
+          '  --no-prices       leave price, list price, rating and review count out of the file',
           '',
           'Credentials come from .env or the environment:',
           '  AMAZON_CREATOR_CREDENTIAL_ID, AMAZON_CREATOR_SECRET, AMAZON_AFFILIATE_TAG',
@@ -63,6 +74,9 @@ function parseArgs(argv: readonly string[]): Options {
     }
   }
 
+  // Naming products is enough on its own: a site without Markdown has no posts
+  // directory for the default to find.
+  options.postsDir = postsDir ?? (options.asins.length > 0 ? null : 'src/content/posts')
   return options
 }
 
@@ -109,16 +123,19 @@ async function main(): Promise<void> {
   const env = { ...readDotEnv(resolve(root, '.env')), ...process.env }
   const config = loadConfig(env)
 
-  const postsDir = resolve(root, options.postsDir)
   const outFile = resolve(root, options.outFile)
 
-  const asins = extractAsinsFromPosts(postsDir)
-  console.log(`Found ${asins.length} unique ASINs in ${options.postsDir}`)
+  const asins = new Set(options.asins)
+  if (options.postsDir !== null) {
+    const found = extractAsinsFromPosts(resolve(root, options.postsDir))
+    console.log(`Found ${found.length} unique ASINs in ${options.postsDir}`)
+    for (const asin of found) asins.add(asin)
+  }
 
   const existing = readJson(outFile)
 
   const result = await syncProducts({
-    asins,
+    asins: [...asins],
     existing,
     client: createClient(config, {
       tokenManager: createTokenManager(config),
@@ -134,9 +151,10 @@ async function main(): Promise<void> {
   })
 
   // Stable key order keeps the committed diff to the entries that changed.
-  const ordered: Record<string, CreatorsProduct> = {}
+  const ordered: Record<string, Partial<CreatorsProduct>> = {}
   for (const key of Object.keys(result.products).sort()) {
-    ordered[key] = result.products[key]!
+    const product = result.products[key]!
+    ordered[key] = options.prices ? product : withoutPricesAndRatings(product)
   }
   writeFileSync(outFile, `${JSON.stringify(ordered, null, 2)}\n`, 'utf-8')
 

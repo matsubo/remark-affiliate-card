@@ -1,15 +1,15 @@
 /// <reference types="bun" />
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 // The CLI calls main() at module scope, so importing it would run it. It is
 // driven as a subprocess instead, which is also the contract a site's CI uses.
 //
-// Only the paths that stop before the first request are covered here: anything
-// past configuration reaches the real Creators API. The sync rules themselves
-// are tested directly in creators/sync.test.ts.
+// Nothing here may reach the real Creators API: a run past the configuration
+// finds every product fresh in its cache, so it has nothing to ask for. The
+// sync rules themselves are tested directly in creators/sync.test.ts.
 const CLI = join(import.meta.dir, 'fetch.ts')
 
 /** Runs the CLI in `cwd` with exactly the given environment. */
@@ -44,6 +44,8 @@ describe('affiliate-card fetch', () => {
     expect(stdout).toContain('--posts')
     expect(stdout).toContain('--out')
     expect(stdout).toContain('--force')
+    expect(stdout).toContain('--asin')
+    expect(stdout).toContain('--no-prices')
   })
 
   test('accepts the -h short form', async () => {
@@ -64,6 +66,64 @@ describe('affiliate-card fetch', () => {
       expect(stderr).toContain('--max-age needs a positive number of days')
     })
   }
+
+  describe('with a fresh cache', () => {
+    const env = {
+      AMAZON_CREATOR_CREDENTIAL_ID: 'credential-id',
+      AMAZON_CREATOR_SECRET: 'credential-secret',
+      AMAZON_AFFILIATE_TAG: 'triathlon01-22',
+    }
+    const out = () => JSON.parse(readFileSync(join(cwd, 'products.json'), 'utf-8'))
+
+    beforeEach(() => {
+      const entry = { title: 'x', price: '￥1', listPrice: '￥2', rating: 4, reviewCount: 5 }
+      const fetchedAt = Date.now()
+      writeFileSync(
+        join(cwd, 'products.json'),
+        JSON.stringify({
+          B00TQMO5E0: { ...entry, fetchedAt },
+          B016RJPL4W: { ...entry, fetchedAt },
+        }),
+      )
+    })
+
+    // A site without Markdown has no posts directory at all.
+    test('--asin needs no posts', async () => {
+      const args = ['fetch', '--asin', 'B00TQMO5E0,B016RJPL4W', '--out', 'products.json']
+      const { stdout, exitCode } = await run(cwd, args, env)
+      expect(exitCode).toBe(0)
+      expect(stdout).toContain('2 cached, 0 to fetch')
+    })
+
+    test('--asin adds to --posts when both are given', async () => {
+      mkdirSync(join(cwd, 'posts'))
+      writeFileSync(join(cwd, 'posts', 'a.md'), '::amazon{asin="B00TQMO5E0"}')
+      const args = ['--posts', 'posts', '--asin', 'B00TQMO5E0', '--asin', 'B016RJPL4W']
+      const { stdout, exitCode } = await run(cwd, [...args, '--out', 'products.json'], env)
+      expect(exitCode).toBe(0)
+      expect(stdout).toContain('2 cached, 0 to fetch')
+    })
+
+    test('keeps prices and ratings by default', async () => {
+      await run(cwd, ['--asin', 'B00TQMO5E0', '--out', 'products.json'], env)
+      expect(out().B00TQMO5E0).toMatchObject({ price: '￥1', rating: 4 })
+    })
+
+    // Entries from before the option was in use hold them too.
+    test('--no-prices leaves them out of every entry, cached ones too', async () => {
+      const args = ['--asin', 'B00TQMO5E0', '--no-prices', '--out', 'products.json']
+      expect((await run(cwd, args, env)).exitCode).toBe(0)
+      for (const entry of Object.values(out())) {
+        expect(Object.keys(entry as object)).toEqual(['title', 'fetchedAt'])
+      }
+    })
+  })
+
+  test('rejects what is not an ASIN', async () => {
+    const { stderr, exitCode } = await run(cwd, ['--asin', 'nonsense'])
+    expect(exitCode).toBe(1)
+    expect(stderr).toContain('nonsense')
+  })
 
   // A scheduled workflow has to fail visibly when its secrets are gone, rather
   // than writing an empty product file.

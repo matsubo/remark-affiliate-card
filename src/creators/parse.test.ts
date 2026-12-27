@@ -1,6 +1,11 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test'
-import { fallbackProduct, parseGetItemsResponse, resolveMissing } from './parse.js'
+import {
+  fallbackProduct,
+  parseGetItemsResponse,
+  resolveMissing,
+  withoutPricesAndRatings,
+} from './parse.js'
 
 const TAG = 'triathlon01-22'
 
@@ -17,7 +22,11 @@ const camelCaseItem = {
       itemPartNumber: { displayValue: 'MGP-001' },
     },
   },
-  images: { primary: { large: { url: 'https://m.media-amazon.com/images/I/51-large.jpg' } } },
+  images: {
+    primary: {
+      large: { url: 'https://m.media-amazon.com/images/I/51-large.jpg', width: 454, height: 500 },
+    },
+  },
   customerReviews: { starRating: { value: 4.3 }, count: 217 },
   offersV2: {
     listings: [
@@ -44,7 +53,11 @@ const pascalCaseItem = {
       ItemPartNumber: { DisplayValue: 'MGP-001' },
     },
   },
-  Images: { Primary: { Large: { URL: 'https://m.media-amazon.com/images/I/51-large.jpg' } } },
+  Images: {
+    Primary: {
+      Large: { URL: 'https://m.media-amazon.com/images/I/51-large.jpg', Width: 454, Height: 500 },
+    },
+  },
   CustomerReviews: { StarRating: { Value: 4.3 }, Count: 217 },
   OffersV2: {
     Listings: [
@@ -64,6 +77,8 @@ describe('parseGetItemsResponse', () => {
     expect(products.B00TQMO5E0).toEqual({
       title: 'Mag-on エナジージェル',
       imageUrl: 'https://m.media-amazon.com/images/I/51-large.jpg',
+      imageWidth: 454,
+      imageHeight: 500,
       price: '￥3,059',
       listPrice: '￥3,500',
       description: 'マグネシウムを配合したエナジージェル',
@@ -91,6 +106,16 @@ describe('parseGetItemsResponse', () => {
     }
     const { products } = parseGetItemsResponse({ itemsResult: { items: [item] } })
     expect(products.B00TQMO5E0?.imageUrl).toBe('https://m.media-amazon.com/images/I/51-medium.jpg')
+  })
+
+  test('leaves the picture size out when the API does not tell it', () => {
+    const item = {
+      ...camelCaseItem,
+      images: { primary: { large: { url: 'https://m.media-amazon.com/images/I/51.jpg' } } },
+    }
+    const { products } = parseGetItemsResponse({ itemsResult: { items: [item] } })
+    expect(products.B00TQMO5E0).not.toHaveProperty('imageWidth')
+    expect(products.B00TQMO5E0).not.toHaveProperty('imageHeight')
   })
 
   // A card with no name or no link is worse than the fallback stub, which at
@@ -182,8 +207,22 @@ describe('fallbackProduct', () => {
     const stub = fallbackProduct('B003ER7K0E', TAG)
     expect(stub.detailPageUrl).toContain('B003ER7K0E')
     expect(stub.detailPageUrl).toContain(`tag=${TAG}`)
-    expect(stub.imageUrl).toContain('B003ER7K0E')
     expect(stub.title).toBe('')
+  })
+
+  // There is no address that can be guessed: the legacy one is a 1x1 GIF.
+  test('has no picture', () => {
+    expect(fallbackProduct('B003ER7K0E', TAG).imageUrl).toBe('')
+  })
+})
+
+describe('withoutPricesAndRatings', () => {
+  test('leaves out all four and nothing else', () => {
+    const product = parseGetItemsResponse({ itemsResult: { items: [camelCaseItem] } }).products
+      .B00TQMO5E0!
+    const { price, listPrice, rating, reviewCount, ...rest } = product
+    expect(price && listPrice && rating && reviewCount).toBeTruthy()
+    expect(withoutPricesAndRatings(product)).toEqual(rest)
   })
 })
 

@@ -24,6 +24,8 @@ import {
 export interface ProductRecord {
   title?: string
   imageUrl?: string
+  imageWidth?: number
+  imageHeight?: number
   price?: string
   listPrice?: string
   description?: string
@@ -76,6 +78,8 @@ function toCardData(
     asin,
     ...(product?.title !== undefined ? { title: product.title } : {}),
     ...(product?.imageUrl !== undefined ? { image: product.imageUrl } : {}),
+    ...(product?.imageWidth !== undefined ? { imageWidth: product.imageWidth } : {}),
+    ...(product?.imageHeight !== undefined ? { imageHeight: product.imageHeight } : {}),
     ...(showPrices && product?.price !== undefined ? { price: product.price } : {}),
     ...(showPrices && product?.listPrice !== undefined ? { listPrice: product.listPrice } : {}),
     ...(product?.description !== undefined ? { description: product.description } : {}),
