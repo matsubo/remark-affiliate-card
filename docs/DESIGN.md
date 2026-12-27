@@ -121,6 +121,13 @@ properties, so a site re-skins the card by overriding variables rather than
 by forking the markup. That is how one shared stylesheet and four distinct
 site identities coexist.
 
+Some sites also set rules of their own on `.amazon-card__media` and its `img`,
+for example `width: 100%; height: 100%` or a row instead of a column on a
+phone. Those have to keep winning by source order alone, so the rules for the
+box and the picture use no selector stronger than these two, and
+`object-fit: contain` stays although the picture keeps its own size here. A
+site that stretches the picture gives up the mark behind a missing one.
+
 ## Using it from Astro
 
 Astro 7's native Markdown processor runs no remark or rehype plugins, so a

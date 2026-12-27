@@ -96,8 +96,12 @@
 .amazon-card__media img {
   width: auto;
   height: auto;
-  max-width: min(100%, 13rem);
+  max-width: 100%;
   max-height: var(--aff-picture-size);
+  /* For a site that stretches the picture over its box, as this file did up to
+     1.2: keep the proportions, and the mark out of sight beside the picture. */
+  object-fit: contain;
+  background-color: inherit;
   /* The alternative text would take room, and it repeats the title anyway. */
   font-size: 0;
   clip-path: polygon(
@@ -323,15 +327,17 @@
   .amazon-card__media {
     --aff-picture-size: 10rem;
 
-    flex-basis: auto;
-    min-height: 0;
+    /* As high as with a picture in it, before there is one. The basis and not a
+       min-height: a site that puts the picture back beside the text sets its
+       own basis for that, and is then rid of this one. */
+    flex-basis: calc(var(--aff-picture-size) + 1.75rem);
+    min-height: auto;
     border-right: 0;
     border-bottom: 1px solid var(--aff-border);
   }
 
-  /* As high as with a picture in it, before there is one. */
-  .amazon-card__media:not(.amazon-card__media--empty) {
-    min-height: calc(var(--aff-picture-size) + 1.75rem);
+  .amazon-card__media--empty {
+    flex-basis: auto;
   }
 }
 
